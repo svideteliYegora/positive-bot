@@ -75,7 +75,30 @@ def get_start_ikb(user_id: int):
 drug_categories_ikb = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='Опиоиды', callback_data='opioids')],
     [InlineKeyboardButton(text='Стимуляторы', callback_data='stimulants')],
+    [InlineKeyboardButton(text='Каннабис', callback_data='cannabis')],
     [InlineKeyboardButton(text='Назад', callback_data='back_start')],
+])
+
+cannabis_info_ikb = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text='Общая информация', callback_data='cannabis_general-inf')],
+    [InlineKeyboardButton(text='Когда употребление становится проблемой?', callback_data='cannabis_problem')],
+    [InlineKeyboardButton(text='Если хочешь сократить или прекратить', callback_data='cannabis_how-to-retire')],
+    [InlineKeyboardButton(text='Снижение вреда', callback_data='cannabis_harm_reduction')],
+    [InlineKeyboardButton(text='Назад', callback_data='back_drug-categories')]
+])
+
+cannabis_general_info_ikb = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text='Что такое каннабис?', callback_data='cannabis_what-is-it')],
+    [InlineKeyboardButton(text='Способы употребления и их риски?', callback_data='cannabis_how-to-use')],
+    [InlineKeyboardButton(text='Назад', callback_data='back_cannabis-inf')],
+])
+
+back_cannabis_info_ikb = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text='Назад', callback_data='back_cannabis-inf')]
+])
+
+back_cannabis_general_info_ikb = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text='Назад', callback_data='back_cannabis-general-inf')]
 ])
 
 stimulants_info_ikb = InlineKeyboardMarkup(inline_keyboard=[
@@ -481,7 +504,18 @@ drug_category_details = {
         'photo_ids': [],
         'msg': text.STIMULANTS_SIDE_EFFECTS,
         'ikb': back_stimulants_general_ikb
+    },
+    'cannabis_what-is-it': {
+        'photo_ids': ['AgACAgIAAxkBAAILe2sRMTTRS9XHocFFVrukAcjgfZdxAAImJ2sbUxiJSNlbkBEtsqApAQADAgADeAADPQQ'],
+        'msg': text.CANNABIS_WHAT_IS_IT,
+        'ikb': back_cannabis_general_info_ikb
+    },
+    'cannabis_how-to-use': {
+        'photo_ids': [],
+        'msg': text.CANNABIS_HOW_TO_USE,
+        'ikb': back_cannabis_general_info_ikb
     }
+
 }
 
 
@@ -527,17 +561,62 @@ async def services_handler(cb_query: CallbackQuery) -> None:
     await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
 
 
-@router.callback_query(F.data.in_({'opioids', 'stimulants'}))
+@router.callback_query(F.data.in_({'opioids', 'stimulants', 'cannabis'}))
 async def drug_categories_handler(cb_query: CallbackQuery) -> None:
     dt = cb_query.data
 
     drug_categories = {
         'opioids': [text.SECTION_SELECTION.format('Опиоиды. '), opioids_info_ikb],
-        'stimulants': [text.SECTION_SELECTION.format('Стимуляторы. '), stimulants_info_ikb]
+        'stimulants': [text.SECTION_SELECTION.format('Стимуляторы. '), stimulants_info_ikb],
+        'cannabis':[text.SECTION_SELECTION.format('Каннабис. '), cannabis_info_ikb]
     }
     txt_msg, ikb = drug_categories[dt][0], drug_categories[dt][1]
 
     await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
+
+
+
+
+@router.callback_query(F.data.in_({
+    'cannabis_general-inf', 'cannabis_problem', 'cannabis_how-to-retire', 'cannabis_harm_reduction'
+}))
+async def cannabis_handler(cb_query: CallbackQuery) -> None:
+    dt = cb_query.data
+    cannabis = 'Каннабис. '
+
+    inf = {
+        'cannabis_general-inf': [
+            text.GENERAL_INFO.format(cannabis),
+            cannabis_general_info_ikb,
+            [],
+        ],
+        'cannabis_problem': [
+            text.CANNABIS_PROBLEM,
+            back_cannabis_info_ikb,
+            [],
+        ],
+        'cannabis_how-to-retire': [
+            text.CANNABIS_HOW_TO_RETIRE,
+            back_cannabis_info_ikb,
+            [],
+        ],
+        'cannabis_harm_reduction': [
+            text.HARM_REDUCTION.format(cannabis) + text.CANNABIS_HOW_TO_RETIRE,
+            back_cannabis_info_ikb,
+            ['AgACAgIAAxkBAAILhGsRNaQSP_wNvLV47OCHy8HB8xn3AAI1J2sbUxiJSJrXaaWlCuWsAQADAgADeAADPQQ'],
+        ],
+    }
+
+    msg_text, ikb, photo_ids = inf[dt]
+
+    if photo_ids:
+        media = [InputMediaPhoto(media=photo_ids[0], caption=msg_text, parse_mode='HTML')]
+        for photo_id in photo_ids[1:]:
+            media.append(InputMediaPhoto(media=photo_id))
+        await cb_query.bot.send_media_group(cb_query.from_user.id, media)
+        await cb_query.message.answer(text=text.SELECT_ACTION, reply_markup=ikb)
+    else:
+        await cb_query.message.answer(text=msg_text, reply_markup=ikb)
 
 
 @router.callback_query(F.data.in_({
@@ -557,6 +636,28 @@ async def stimulants_handler(cb_query: CallbackQuery) -> None:
     }
     txt_msg, ikb = inf[dt][0], inf[dt][1]
     await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
+
+
+@router.callback_query(F.data.in_({
+    'cannabis_what-is-it', 'cannabis_how-to-use', }))
+async def cannabis_general_inf_handler(cb_query: CallbackQuery) -> None:
+    dt = cb_query.data
+
+    await cb_query.message.delete()
+
+    drug_data = drug_category_details[dt]
+
+    msg_text = drug_data['msg']
+    photo_ids = drug_data['photo_ids']
+    ikb = drug_data['ikb']
+    if photo_ids:
+        media = [InputMediaPhoto(media=photo_ids[0], caption=msg_text, parse_mode='HTML')]
+        for photo_id in photo_ids[1:]:
+            media.append(InputMediaPhoto(media=photo_id))
+        await cb_query.bot.send_media_group(cb_query.from_user.id, media, )
+        await cb_query.message.answer(text=text.SELECT_ACTION, reply_markup=ikb)
+    else:
+        await cb_query.message.answer(text=msg_text, reply_markup=ikb)
 
 
 @router.callback_query(F.data.in_({
@@ -653,7 +754,9 @@ async def back_handler(cb_query: CallbackQuery) -> None:
         'opioids-how-use': [text.OPIOIDS_HOW_USE, opioids_how_use_ikb],
         'opioids-general-inf': [text.GENERAL_INFO.format('Опиоиды. '), opioids_general_inf_ikb],
         'stimulants-section-inf': [text.SECTION_SELECTION.format('Стимуляторы. '), stimulants_info_ikb],
-        'stimulants-general-inf': [text.GENERAL_INFO.format('Стимуляторы. '), stimulants_general_info_ikb]
+        'stimulants-general-inf': [text.GENERAL_INFO.format('Стимуляторы. '), stimulants_general_info_ikb],
+        'cannabis-inf': [text.SECTION_SELECTION.format('Каннабис. '), cannabis_info_ikb],
+        'cannabis_general-inf': [text.GENERAL_INFO.format('Каннабис. '), cannabis_general_info_ikb],
     }
     msg_text, ikb = data[cb_data][0], data[cb_data][1]
     await cb_query.message.edit_text(text=msg_text, reply_markup=ikb)
