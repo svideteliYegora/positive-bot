@@ -1,3 +1,4 @@
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 import logging
@@ -394,10 +395,9 @@ drug_category_details = {
         ],
         'msg': text.OPIOIDS_AND_OPIATES,
         'ikb': back_opioids_general_ikb
-        },
+    },
     'opioids_work': {
-        'photo_ids': [
-        ],
+        'photo_ids': [],
         'msg': text.OPIOIDS_WORK,
         'ikb': opioids_work_ikb
     },
@@ -513,11 +513,15 @@ drug_category_details = {
     'cannabis_how-to-use': {
         'photo_ids': [],
         'msg': text.CANNABIS_HOW_TO_USE,
-        'ikb': back_cannabis_general_info_ikb
-    }
-
+        'ikb': InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
+                text='Когда употребление становится проблемой?',
+                callback_data='cannabis_problem'
+            )],
+            *back_cannabis_general_info_ikb.inline_keyboard,
+        ]),
+    },
 }
-
 
 @router.message(F.photo)
 async def img_handler(msg: Message) -> None:
@@ -575,14 +579,19 @@ async def drug_categories_handler(cb_query: CallbackQuery) -> None:
     await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
 
 
-
-
 @router.callback_query(F.data.in_({
     'cannabis_general-inf', 'cannabis_problem', 'cannabis_how-to-retire', 'cannabis_harm_reduction'
 }))
 async def cannabis_handler(cb_query: CallbackQuery) -> None:
     dt = cb_query.data
     cannabis = 'Каннабис. '
+
+    specialist_btn = [
+        InlineKeyboardButton(
+            text='Связаться с наркологом',
+            url='https://t.me/pozitivniynarkolog',
+        )
+    ]
 
     inf = {
         'cannabis_general-inf': [
@@ -592,16 +601,22 @@ async def cannabis_handler(cb_query: CallbackQuery) -> None:
         ],
         'cannabis_problem': [
             text.CANNABIS_PROBLEM,
-            back_cannabis_info_ikb,
+            InlineKeyboardMarkup(inline_keyboard=[
+                specialist_btn,
+                *back_cannabis_info_ikb.inline_keyboard,
+            ]),
             [],
         ],
         'cannabis_how-to-retire': [
             text.CANNABIS_HOW_TO_RETIRE,
-            back_cannabis_info_ikb,
+            InlineKeyboardMarkup(inline_keyboard=[
+                specialist_btn,
+                *back_cannabis_info_ikb.inline_keyboard,
+            ]),
             [],
         ],
         'cannabis_harm_reduction': [
-            text.HARM_REDUCTION.format(cannabis) + text.CANNABIS_HOW_TO_RETIRE,
+            text.HARM_REDUCTION.format(cannabis) + text.CANNABIS_HARM_REDUCTION,
             back_cannabis_info_ikb,
             ['AgACAgIAAxkBAAILhGsRNaQSP_wNvLV47OCHy8HB8xn3AAI1J2sbUxiJSJrXaaWlCuWsAQADAgADeAADPQQ'],
         ],
@@ -610,32 +625,29 @@ async def cannabis_handler(cb_query: CallbackQuery) -> None:
     msg_text, ikb, photo_ids = inf[dt]
 
     if photo_ids:
-        media = [InputMediaPhoto(media=photo_ids[0], caption=msg_text, parse_mode='HTML')]
-        for photo_id in photo_ids[1:]:
-            media.append(InputMediaPhoto(media=photo_id))
-        await cb_query.bot.send_media_group(cb_query.from_user.id, media)
-        await cb_query.message.answer(text=text.SELECT_ACTION, reply_markup=ikb)
+        try:
+            await cb_query.message.delete()
+        except TelegramBadRequest:
+            pass
+        await cb_query.message.answer_photo(
+            photo=photo_ids[0],
+            caption=msg_text,
+            parse_mode='HTML',
+            reply_markup=ikb,
+        )
     else:
-        await cb_query.message.answer(text=msg_text, reply_markup=ikb)
-
-
-@router.callback_query(F.data.in_({
-    'stimulants_general-inf', 'stimulants_harm_reduction', 'stimulants_overamping', 'stimulants_how-to-retire',
-    'stimulants_de--escalation-techniques'
-                                   }))
-async def stimulants_handler(cb_query: CallbackQuery) -> None:
-    dt = cb_query.data
-    stimulants = 'Стимуляторы. '
-    inf = {
-        'stimulants_general-inf': [text.GENERAL_INFO.format(stimulants), stimulants_general_info_ikb],
-        'stimulants_harm_reduction': [text.HARM_REDUCTION.format(stimulants) + text.STIMULANT_HARM_REDUCTION,
-                                      back_stimulants_section_ikb],
-        'stimulants_overamping': [text.STIMULANT_OVERAMPING, back_stimulants_section_ikb],
-        'stimulants_how-to-retire': [text.STIMULANT_HOW_TO_RETIRE, back_stimulants_section_ikb],
-        'stimulants_de--escalation-techniques': [text.STIMULANTS_DE_ESCALATION_TECHNIQUES, back_stimulants_section_ikb],
-    }
-    txt_msg, ikb = inf[dt][0], inf[dt][1]
-    await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
+        try:
+            await cb_query.message.edit_text(
+                text=msg_text,
+                parse_mode='HTML',
+                reply_markup=ikb,
+            )
+        except TelegramBadRequest:
+            try:
+                await cb_query.message.delete()
+            except TelegramBadRequest:
+                pass
+            await cb_query.message.answer(text=msg_text, reply_markup=ikb)
 
 
 @router.callback_query(F.data.in_({
@@ -658,6 +670,25 @@ async def cannabis_general_inf_handler(cb_query: CallbackQuery) -> None:
         await cb_query.message.answer(text=text.SELECT_ACTION, reply_markup=ikb)
     else:
         await cb_query.message.answer(text=msg_text, reply_markup=ikb)
+
+
+@router.callback_query(F.data.in_({
+    'stimulants_general-inf', 'stimulants_harm_reduction', 'stimulants_overamping', 'stimulants_how-to-retire',
+    'stimulants_de--escalation-techniques'
+                                   }))
+async def stimulants_handler(cb_query: CallbackQuery) -> None:
+    dt = cb_query.data
+    stimulants = 'Стимуляторы. '
+    inf = {
+        'stimulants_general-inf': [text.GENERAL_INFO.format(stimulants), stimulants_general_info_ikb],
+        'stimulants_harm_reduction': [text.HARM_REDUCTION.format(stimulants) + text.STIMULANT_HARM_REDUCTION,
+                                      back_stimulants_section_ikb],
+        'stimulants_overamping': [text.STIMULANT_OVERAMPING, back_stimulants_section_ikb],
+        'stimulants_how-to-retire': [text.STIMULANT_HOW_TO_RETIRE, back_stimulants_section_ikb],
+        'stimulants_de--escalation-techniques': [text.STIMULANTS_DE_ESCALATION_TECHNIQUES, back_stimulants_section_ikb],
+    }
+    txt_msg, ikb = inf[dt][0], inf[dt][1]
+    await cb_query.message.edit_text(text=txt_msg, reply_markup=ikb)
 
 
 @router.callback_query(F.data.in_({
@@ -756,7 +787,7 @@ async def back_handler(cb_query: CallbackQuery) -> None:
         'stimulants-section-inf': [text.SECTION_SELECTION.format('Стимуляторы. '), stimulants_info_ikb],
         'stimulants-general-inf': [text.GENERAL_INFO.format('Стимуляторы. '), stimulants_general_info_ikb],
         'cannabis-inf': [text.SECTION_SELECTION.format('Каннабис. '), cannabis_info_ikb],
-        'cannabis_general-inf': [text.GENERAL_INFO.format('Каннабис. '), cannabis_general_info_ikb],
+        'cannabis-general-inf': [text.GENERAL_INFO.format('Каннабис. '), cannabis_general_info_ikb],
     }
     msg_text, ikb = data[cb_data][0], data[cb_data][1]
     await cb_query.message.edit_text(text=msg_text, reply_markup=ikb)
